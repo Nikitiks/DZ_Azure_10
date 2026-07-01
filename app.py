@@ -2,7 +2,7 @@ import os
 from dotenv import load_dotenv
 from azure.core.credentials import AzureKeyCredential
 import azure.cognitiveservices.speech as speechsdk
-import requests, json, uuid
+import requests, uuid
 
 load_dotenv()
 
@@ -26,6 +26,13 @@ LANG_CODES = {
 
 LANG_NAMES = {
     '1': 'RU', '2': 'UA', '3': 'EN', '4': 'FR'
+}
+
+STT_LANGS = {
+    'ru': 'ru-RU',
+    'uk': 'uk-UA',
+    'en': 'en-US',
+    'fr': 'fr-FR',
 }
 
 speech_config = speechsdk.SpeechConfig(
@@ -59,7 +66,7 @@ def text_to_speech(text:str,language:str):
 
 def translate(text:str,from_lang:str,to_lang:str):
     if not text or not from_lang or not to_lang:
-        return
+        return ""
     
     endpoint = "https://api.cognitive.microsofttranslator.com/translate"
     headers = {
@@ -82,6 +89,37 @@ def translate(text:str,from_lang:str,to_lang:str):
 
     return result[0]['translations'][0]['text']
 
+def speech_to_text(lang:str):
+    stt = STT_LANGS.get(lang)
+
+    if not stt:
+        print(f"Язык '{lang}' не поддерживается для распознавания")
+        return ''
+    
+    stt_config = speechsdk.SpeechConfig(
+        subscription=AZURE_KEY,
+        region=AZURE_REGION
+    )
+    stt_config.speech_recognition_language = stt
+
+    audio_config = speechsdk.audio.AudioConfig(use_default_microphone=True)
+    recognizer = speechsdk.SpeechRecognizer(
+        speech_config=stt_config,
+        audio_config=audio_config
+    )
+
+    print("Говорите... (ожидание)")
+    result = recognizer.recognize_once()
+
+    if result.reason == speechsdk.ResultReason.RecognizedSpeech:
+        print(f"Распознано: {result.text}")
+        return result.text
+    elif result.reason == speechsdk.ResultReason.NoMatch:
+        print("Речь не распознана")
+        return ''
+    
+    return ''
+
 def select_language(prompt: str) -> str:
     print(prompt)
     print("1. RU\n2. UA\n3. EN\n4. FR")
@@ -94,7 +132,7 @@ text = ""
 print("== Translator ==")
 while(True):
 
-    print("1. Выбрать с какого языка \n2. Выбрать на какой язык \n3. Ввести текст \n4. Выйти")
+    print("1. Выбрать с какого языка \n2. Выбрать на какой язык \n3. Ввести текст вручную \n4. Ввести текст голосом \n5.Выйти")
     print(f"[from: {from_lang or '?'} | to: {to_lang or '?'} | text: {text[:20] if text else '?'}]")
     choice = int(input("Введите параметр: "))
     
@@ -104,10 +142,40 @@ while(True):
         case 2:
             to_lang = select_language("Выберите язык перевода:")
         case 3:
-            text = input("Введите текс: ").strip()
-            
             if not from_lang or not to_lang:
                 print("Сначала выберите языки (пункты 1 и 2)")
+                continue
+
+            text = input("Введите текс: ").strip()
+            
+            try:
+                translated_text = translate(text, from_lang, to_lang)
+                print(f"\nПеревод: {translated_text}")
+            except Exception as e:
+                print(f"Ошибка перевода: {e}")
+                continue
+
+            while(True):
+                print("1. Озвучить текст \n2. Озвучить перевод \n3. Назад")
+                choice_speech =   int(input("Введите выбор: "))
+
+                match choice_speech:
+                    case 1:
+                        text_to_speech(text, from_lang)
+                    case 2:
+                        text_to_speech(translated_text, to_lang)
+                    case 3:
+                        break
+                    case _:
+                        print("Неверный выбор")
+        case 4:
+            if not from_lang or not to_lang:
+                print("Сначала выберите языки (пункты 1 и 2)")
+                continue
+
+            text = speech_to_text(from_lang)
+
+            if not text:
                 continue
 
             try:
@@ -130,7 +198,9 @@ while(True):
                         break
                     case _:
                         print("Неверный выбор")
-        case 4:
+
+        
+        case 5:
             print("Выход")
             break
         case _:
